@@ -1,0 +1,336 @@
+================================================
+OWASP Guardian AI – Hacker Edition
+
+Theme:
+
+Dark SOC dashboard
+Green terminal glow
+Threat radar look
+Red critical alerts
+Real-time cyber feel
+Included Files
+
+✅ app.py
+✅ requirements.txt
+✅ .env.example for OpenAI API key
+✅ Sample attack logs
+✅ Startup guide
+
+AI Capabilities
+Detect SQL Injection
+Detect XSS
+Detect Brute Force
+Detect Sensitive Data Exposure
+GPT remediation advice
+Daily threat report
+================================================
+
+
+Source Code
+
+# OWASP Guardian AI – Hacker Edition (Starter Project)
+
+Create these files in one folder.
+
+---
+
+## 1. `app.py`
+
+```python
+import streamlit as st
+import pandas as pd
+import json
+import re
+import os
+from datetime import datetime
+
+try:
+    from openai import OpenAI
+except:
+    OpenAI = None
+
+# -----------------------
+# PAGE CONFIG
+# -----------------------
+st.set_page_config(
+    page_title="OWASP Guardian AI",
+    page_icon="🛡️",
+    layout="wide"
+)
+
+# -----------------------
+# STYLE
+# -----------------------
+st.markdown("""
+<style>
+html, body, [class*="css"]  {
+    background-color:#0b0f0b;
+    color:#00ff88;
+}
+.stApp {
+    background: linear-gradient(180deg,#050805,#0d140d);
+}
+h1,h2,h3 {
+    color:#00ff88;
+}
+div[data-testid="stMetricValue"] {
+    color:#00ff88;
+}
+.block-container {
+    padding-top:1rem;
+}
+.alert-red {
+    padding:10px;
+    border:1px solid #ff0033;
+    color:#ff3355;
+    background:#220008;
+    border-radius:8px;
+}
+.alert-green {
+    padding:10px;
+    border:1px solid #00ff88;
+    color:#00ff88;
+    background:#001a0f;
+    border-radius:8px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# -----------------------
+# OPENAI CLIENT
+# -----------------------
+def get_client():
+    key = os.getenv("OPENAI_API_KEY")
+    if key and OpenAI:
+        return OpenAI(api_key=key)
+    return None
+
+# -----------------------
+# DETECTION RULES
+# -----------------------
+def detect_threats(text):
+    findings = []
+
+    patterns = {
+        "SQL Injection": [
+            r"(\bor\b.+?=.+?--)",
+            r"union\s+select",
+            r"drop\s+table",
+            r"' OR '1'='1"
+        ],
+        "XSS": [
+            r"<script>",
+            r"javascript:",
+            r"onerror=",
+            r"alert\("
+        ],
+        "Brute Force": [
+            r"failed login",
+            r"invalid password",
+            r"too many attempts"
+        ],
+        "Sensitive Data Exposure": [
+            r"password=",
+            r"apikey",
+            r"secret_key",
+            r"token="
+        ]
+    }
+
+    for threat, regs in patterns.items():
+        for p in regs:
+            if re.search(p, text, re.IGNORECASE):
+                findings.append(threat)
+                break
+
+    return findings
+
+# -----------------------
+# AI REMEDIATION
+# -----------------------
+def ai_advice(issue):
+    client = get_client()
+    if not client:
+        return "No OpenAI key detected. Add OPENAI_API_KEY."
+
+    prompt = f"""
+You are a cybersecurity analyst.
+Give concise remediation steps for this OWASP issue: {issue}
+Use bullet points.
+"""
+
+    try:
+        resp = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{"role":"user","content":prompt}],
+            temperature=0.2
+        )
+        return resp.choices[0].message.content
+    except Exception as e:
+        return f"AI error: {e}"
+
+# -----------------------
+# HEADER
+# -----------------------
+st.title("🛡️ OWASP Guardian AI")
+st.caption("Hacker Edition | Daily App Security Monitoring")
+
+# -----------------------
+# SIDEBAR
+# -----------------------
+st.sidebar.header("Controls")
+uploaded = st.sidebar.file_uploader(
+    "Upload Logs (.txt .csv .json)",
+    type=["txt","csv","json"]
+)
+
+# -----------------------
+# LOAD FILE
+# -----------------------
+data_lines = []
+
+if uploaded:
+    ext = uploaded.name.split(".")[-1].lower()
+
+    if ext == "txt":
+        content = uploaded.read().decode("utf-8", errors="ignore")
+        data_lines = content.splitlines()
+
+    elif ext == "csv":
+        df = pd.read_csv(uploaded)
+        data_lines = df.astype(str).agg(" | ".join, axis=1).tolist()
+
+    elif ext == "json":
+        obj = json.load(uploaded)
+        if isinstance(obj, list):
+            data_lines = [json.dumps(x) for x in obj]
+        else:
+            data_lines = [json.dumps(obj)]
+
+# -----------------------
+# ANALYSIS
+# -----------------------
+results = []
+
+for line in data_lines:
+    found = detect_threats(line)
+    if found:
+        results.append({
+            "log": line[:300],
+            "issues": ", ".join(found),
+            "risk": "HIGH" if len(found) >= 2 else "MEDIUM"
+        })
+
+# -----------------------
+# DASHBOARD
+# -----------------------
+col1, col2, col3 = st.columns(3)
+
+col1.metric("Logs Loaded", len(data_lines))
+col2.metric("Threat Events", len(results))
+score = max(0, 100 - (len(results) * 5))
+col3.metric("Security Score", score)
+
+st.divider()
+
+if not uploaded:
+    st.markdown(
+        '<div class="alert-green">Upload logs to begin scanning.</div>',
+        unsafe_allow_html=True
+    )
+
+if results:
+    st.subheader("🚨 Detected Threats")
+
+    df = pd.DataFrame(results)
+    st.dataframe(df, use_container_width=True)
+
+    st.subheader("🤖 AI Remediation")
+
+    shown = set()
+    for r in results:
+        for issue in r["issues"].split(", "):
+            if issue not in shown:
+                shown.add(issue)
+                st.markdown(f"### {issue}")
+                st.write(ai_advice(issue))
+
+else:
+    if uploaded:
+        st.markdown(
+            '<div class="alert-green">No threats detected.</div>',
+            unsafe_allow_html=True
+        )
+
+# -----------------------
+# REPORT
+# -----------------------
+st.divider()
+st.subheader("📄 Daily Report")
+
+report = f"""
+Date: {datetime.now()}
+Logs Loaded: {len(data_lines)}
+Threat Events: {len(results)}
+Security Score: {score}
+"""
+
+st.download_button(
+    "Download Report",
+    report,
+    file_name="owasp_daily_report.txt"
+)
+```
+
+---
+
+## 2. `requirements.txt`
+
+```txt
+streamlit
+pandas
+openai
+```
+
+---
+
+## 3. `.env.example`
+
+```txt
+OPENAI_API_KEY=your_key_here
+```
+
+---
+
+## 4. `sample_logs.txt`
+
+```txt
+User admin failed login from 10.0.0.8
+GET /login.php?id=' OR 1=1--
+POST comment=<script>alert('x')</script>
+apikey=123456789 exposed in request
+Normal user activity page viewed
+```
+
+---
+
+## 5. Run Instructions
+
+```bash
+pip install -r requirements.txt
+set OPENAI_API_KEY=your_key_here
+streamlit run app.py
+```
+
+(Windows CMD)
+
+For PowerShell:
+
+```powershell
+$env:OPENAI_API_KEY="your_key_here"
+streamlit run app.py
+```
+
+---
+
+If you'd like, I can also turn this into **Version 2 with real-time monitoring, Splunk integration, Jira tickets, SOC alert sounds, and live threat map**.
